@@ -1,155 +1,265 @@
 
 package dev.n0static.fakeplayers;
 
+import com.github.retrooper.packetevents.protocol.npc.NPC;
+import com.github.retrooper.packetevents.protocol.player.UserProfile;
+import io.github.retrooper.packetevents.util.SpigotConversionUtil;
+import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 
-public final class FakePlayersPlugin extends JavaPlugin implements TabCompleter {
+public final class FakePlayersPlugin extends JavaPlugin
+        implements Listener, TabCompleter {
 
-    private boolean populationEnabled;
     private static final String PREFIX = "§8[§bFakePlayers§8] §r";
+
+    private final Map<String, NPC> npcs = new LinkedHashMap<>();
+    private boolean enabled;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        populationEnabled = getConfig().getBoolean("enabled", false);
 
-        if (getCommand("fakeplayers") != null) {
-            getCommand("fakeplayers").setExecutor(this::handleCommand);
-            getCommand("fakeplayers").setTabCompleter(this);
-        }
+        enabled = getConfig().getBoolean("enabled", false);
 
-        getLogger().info("FakePlayers enabled!");
+        getCommand("fakeplayers").setExecutor(this::command);
+        getCommand("fakeplayers").setTabCompleter(this);
+
+        Bukkit.getPluginManager().registerEvents(this, this);
+
+        getLogger().info("FakePlayers enabled.");
     }
 
     @Override
     public void onDisable() {
-        getConfig().set("enabled", populationEnabled);
-        saveConfig();
+        despawnAll();
     }
 
-    private boolean handleCommand(
-            CommandSender sender,
-            Command command,
-            String label,
-            String[] args
-    ) {
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            Player player = event.getPlayer();
+
+            if (enabled && npcs.isEmpty()) {
+                spawnPopulation(player);
+                return;
+            }
+
+            Object channel = SpigotReflectionUtil.getChannel(player);
+            if (channel == null) return;
+
+            for (NPC npc : npcs.values()) {
+                npc.spawn(channel);
+            }
+        }, 20L);
+    }
+
+    private boolean command(CommandSender sender, Command cmd,
+                            String label, String[] args) {
+
         if (!sender.hasPermission("fakeplayers.admin")) {
             sender.sendMessage(PREFIX + "§cNo permission!");
             return true;
         }
 
         if (args.length == 0) {
-            sendHelp(sender);
+            help(sender);
             return true;
         }
 
         switch (args[0].toLowerCase(Locale.ROOT)) {
-            case "help" -> sendHelp(sender);
+
+            case "help" -> help(sender);
 
             case "on" -> {
-                populationEnabled = true;
+                enabled = true;
                 saveEnabled();
-                sender.sendMessage(PREFIX + "§aFakePlayers enabled!");
+
+                if (sender instanceof Player player) {
+                    spawnPopulation(player);
+                } else {
+                    sender.sendMessage(PREFIX + "§eUse /fakeplayers spawn in-game.");
+                }
             }
 
             case "off" -> {
-                populationEnabled = false;
+                enabled = false;
                 saveEnabled();
-                sender.sendMessage(PREFIX + "§cFakePlayers disabled!");
+                despawnAll();
+                sender.sendMessage(PREFIX + "§cFake players disabled.");
             }
 
-            case "set" -> {
-                Integer amount = parseAmount(sender, args);
-                if (amount != null) {
-                    if (amount > getMaxBots()) {
-                        sender.sendMessage(PREFIX + "§cMaximum: " + getMaxBots());
-                        return true;
-                    }
-                    setBotCount(amount);
-                    sender.sendMessage(PREFIX + "§aBot count set to §f" + amount);
+            case "spawn" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(PREFIX + "§cRun this in-game.");
+                    return true;
+                }
+
+                if (args.length >= 2) {
+                    spawnNpc(player, args[1]);
+                } else {
+                    spawnPopulation(player);
                 }
             }
 
-            case "add" -> {
-                Integer amount = parseAmount(sender, args);
-                if (amount != null) {
+            case "despawn" -> {
+                if (args.length >= 2 && !args[1].equalsIgnoreCase("all")) {
+                    despawnNpc(args[1]);
+                    sender.sendMessage(PREFIX + "§aNPC removed.");
+                } else {
+                    despawnAll();
+                    sender.sendMessage(PREFIX + "§aAll NPCs removed.");
+                }
+            }
+
+            case "set", "add", "remove" -> {
+                if (args.length < 2) {
+                    sender.sendMessage(PREFIX + "§cEnter a number.");
+                    return true;
+                }
+
+                try {
+                    int number = Integer.parseInt(args[1]);
+                    if (number < 0) throw new NumberFormatException();
+
                     int current = getBotCount();
-                    int updated = Math.min(getMaxBots(), current + amount);
-                    setBotCount(updated);
-                    sender.sendMessage(PREFIX + "§aBot count: §f" + updated);
-                }
-            }
 
-            case "remove" -> {
-                Integer amount = parseAmount(sender, args);
-                if (amount != null) {
-                    int updated = Math.max(0, getBotCount() - amount);
-                    setBotCount(updated);
-                    sender.sendMessage(PREFIX + "§aBot count: §f" + updated);
+                    if (args[0].equalsIgnoreCase("set")) {
+                        current = number;
+                    } else if (args[0].equalsIgnoreCase("add")) {
+                        current += number;
+                    } else {
+                        current -= number;
+                    }
+
+                    current = Math.max(0,
+                            Math.min(current, getMaxBots()));
+
+                    getConfig().set("population.current-bots", current);
+                    saveConfig();
+
+                    sender.sendMessage(PREFIX + "§aBot count: §f" + current);
+
+                } catch (NumberFormatException ex) {
+                    sender.sendMessage(PREFIX + "§cInvalid number.");
                 }
             }
 
             case "status" -> {
                 sender.sendMessage(PREFIX + "§7Enabled: "
-                        + (populationEnabled ? "§aON" : "§cOFF"));
-                sender.sendMessage(PREFIX + "§7Configured bots: §f"
-                        + getBotCount() + "§7/§f" + getMaxBots());
+                        + (enabled ? "§aYES" : "§cNO"));
+                sender.sendMessage(PREFIX + "§7Spawned: §f" + npcs.size());
+                sender.sendMessage(PREFIX + "§7Configured: §f" + getBotCount());
             }
 
             case "list" -> {
-                List<String> names = getConfig().getStringList("population.names");
-                sender.sendMessage(PREFIX + "§7NPC names:");
-                sender.sendMessage("§f" + String.join("§7, §f", names));
+                sender.sendMessage(PREFIX + "§7NPCs: §f"
+                        + (npcs.isEmpty() ? "none" : String.join(", ", npcs.keySet())));
             }
-
-            case "spawn", "despawn" ->
-                    sender.sendMessage(PREFIX
-                            + "§eNPC system is not implemented yet!");
 
             case "reload" -> {
                 reloadConfig();
-                populationEnabled = getConfig().getBoolean("enabled", false);
-                sender.sendMessage(PREFIX + "§aConfig reloaded!");
+                enabled = getConfig().getBoolean("enabled", false);
+                sender.sendMessage(PREFIX + "§aConfig reloaded.");
             }
 
-            default -> sendHelp(sender);
+            default -> help(sender);
         }
 
         return true;
     }
 
-    private Integer parseAmount(CommandSender sender, String[] args) {
-        if (args.length < 2) {
-            sender.sendMessage(PREFIX + "§cUsage: /fakeplayers "
-                    + args[0] + " <number>");
-            return null;
+    private void spawnPopulation(Player player) {
+        List<String> names = getConfig().getStringList("population.names");
+
+        int amount = Math.min(
+                getBotCount(),
+                Math.min(getMaxBots(), names.size())
+        );
+
+        for (int i = 0; i < amount; i++) {
+            spawnNpc(player, names.get(i));
         }
 
-        try {
-            int amount = Integer.parseInt(args[1]);
+        player.sendMessage(PREFIX + "§aSpawned NPCs: §f" + npcs.size());
+    }
 
-            if (amount < 0) {
-                sender.sendMessage(PREFIX + "§cNumber cannot be negative!");
-                return null;
+    private void spawnNpc(Player player, String name) {
+        if (!name.matches("[A-Za-z0-9_]{1,16}")) {
+            player.sendMessage(PREFIX + "§cInvalid name.");
+            return;
+        }
+
+        String key = name.toLowerCase(Locale.ROOT);
+
+        if (npcs.containsKey(key)) {
+            player.sendMessage(PREFIX + "§eAlready spawned.");
+            return;
+        }
+
+        UUID uuid = UUID.nameUUIDFromBytes(
+                ("FakePlayers:" + key).getBytes(StandardCharsets.UTF_8)
+        );
+
+        UserProfile profile = new UserProfile(uuid, name);
+
+        NPC npc = new NPC(
+                profile,
+                SpigotReflectionUtil.generateEntityId(),
+                Component.text(name)
+        );
+
+        Location location = player.getLocation().clone();
+        location.add(2, 0, 2);
+
+        npc.setLocation(
+                SpigotConversionUtil.fromBukkitLocation(location)
+        );
+
+        npcs.put(key, npc);
+
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            Object channel = SpigotReflectionUtil.getChannel(viewer);
+
+            if (channel != null) {
+                npc.spawn(channel);
             }
-
-            return amount;
-        } catch (NumberFormatException exception) {
-            sender.sendMessage(PREFIX + "§cEnter a valid number!");
-            return null;
         }
+
+        player.sendMessage(PREFIX + "§aSpawned §f" + name);
+    }
+
+    private void despawnNpc(String name) {
+        NPC npc = npcs.remove(name.toLowerCase(Locale.ROOT));
+
+        if (npc != null) {
+            npc.despawnAll();
+        }
+    }
+
+    private void despawnAll() {
+        for (NPC npc : npcs.values()) {
+            npc.despawnAll();
+        }
+
+        npcs.clear();
     }
 
     private int getBotCount() {
         return Math.max(0,
-                getConfig().getInt("population.current-bots", 0));
+                getConfig().getInt("population.current-bots", 19));
     }
 
     private int getMaxBots() {
@@ -157,78 +267,57 @@ public final class FakePlayersPlugin extends JavaPlugin implements TabCompleter 
                 getConfig().getInt("population.max-bots", 19));
     }
 
-    private void setBotCount(int amount) {
-        getConfig().set("population.current-bots", amount);
-        saveConfig();
-    }
-
     private void saveEnabled() {
-        getConfig().set("enabled", populationEnabled);
+        getConfig().set("enabled", enabled);
         saveConfig();
     }
 
-    private void sendHelp(CommandSender sender) {
-        sender.sendMessage("§8§m--------§r §bFakePlayers §7Commands §8§m--------");
-        sender.sendMessage("§b/fakeplayers help §7- show commands");
-        sender.sendMessage("§b/fakeplayers on §7- enable system");
-        sender.sendMessage("§b/fakeplayers off §7- disable system");
-        sender.sendMessage("§b/fakeplayers set <number> §7- set bot count");
-        sender.sendMessage("§b/fakeplayers add <number> §7- add bots");
-        sender.sendMessage("§b/fakeplayers remove <number> §7- remove bots");
-        sender.sendMessage("§b/fakeplayers status §7- show status");
-        sender.sendMessage("§b/fakeplayers list §7- list NPC names");
-        sender.sendMessage("§b/fakeplayers spawn <name> §7- spawn NPC (planned)");
-        sender.sendMessage("§b/fakeplayers despawn <name> §7- despawn NPC (planned)");
-        sender.sendMessage("§b/fakeplayers reload §7- reload config");
+    private void help(CommandSender sender) {
+        sender.sendMessage("§8§m--------§r §bFakePlayers §8§m--------");
+        sender.sendMessage("§b/fakeplayers spawn [name]");
+        sender.sendMessage("§b/fakeplayers despawn [name|all]");
+        sender.sendMessage("§b/fakeplayers on/off");
+        sender.sendMessage("§b/fakeplayers set/add/remove <number>");
+        sender.sendMessage("§b/fakeplayers status/list/reload");
     }
 
     @Override
     public List<String> onTabComplete(
-            CommandSender sender,
-            Command command,
-            String alias,
-            String[] args
-    ) {
+            CommandSender sender, Command command,
+            String alias, String[] args) {
+
         if (!sender.hasPermission("fakeplayers.admin")) {
             return List.of();
         }
 
         if (args.length == 1) {
             return filter(List.of(
-                    "help", "on", "off", "set", "add",
-                    "remove", "status", "list",
-                    "spawn", "despawn", "reload"
+                    "help", "on", "off", "spawn", "despawn",
+                    "set", "add", "remove", "status", "list", "reload"
             ), args[0]);
         }
 
-        if (args.length == 2 &&
-                List.of("set", "add", "remove").contains(
-                        args[0].toLowerCase(Locale.ROOT))) {
-            return filter(List.of("1", "5", "10", "19"), args[1]);
-        }
-
-        if (args.length == 2 &&
-                List.of("spawn", "despawn").contains(
-                        args[0].toLowerCase(Locale.ROOT))) {
+        if (args.length == 2 && args[0].equalsIgnoreCase("spawn")) {
             return filter(
                     getConfig().getStringList("population.names"),
                     args[1]
             );
         }
 
+        if (args.length == 2 && args[0].equalsIgnoreCase("despawn")) {
+            List<String> names = new ArrayList<>(npcs.keySet());
+            names.add("all");
+            return filter(names, args[1]);
+        }
+
         return List.of();
     }
 
-    private List<String> filter(List<String> options, String input) {
+    private List<String> filter(List<String> values, String input) {
         String prefix = input.toLowerCase(Locale.ROOT);
-        List<String> matches = new ArrayList<>();
 
-        for (String option : options) {
-            if (option.toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                matches.add(option);
-            }
-        }
-
-        return matches;
+        return values.stream()
+                .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(prefix))
+                .toList();
     }
 }
