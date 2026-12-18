@@ -1,0 +1,33 @@
+
+enabled: false
+
+population:
+  max-bots: 19
+  current-bots: 19
+  names:
+    - ClownPierce
+    - Wemmbu
+    - ParrotX2
+    - Spoke
+    - FlameFrags
+    - Eggchan
+    - Mapicc
+    - Jaden_MAN
+    - JumperWho
+    - TheobaldTheBird
+    - Wifies
+    - LettuceK
+    - Twirps
+    - Lomedy
+    - Leowook
+    - PrinceZam
+    - Wato1876
+    - FerreMC
+    - ManePear
+
+features:
+  tab-list: true
+  movement: true
+  chat: true
+  combat: true
+  
