@@ -1,15 +1,18 @@
 
 name: FakePlayers
-version: 0.1.0
+version: 0.2.0
 main: dev.n0static.fakeplayers.FakePlayersPlugin
 api-version: '1.21'
 author: n0static
-description: Simulated NPC players for Paper
+description: Fake player NPCs using PacketEvents
+
+depend:
+  - packetevents
 
 commands:
   fakeplayers:
     description: Manage fake players
-    usage: /fakeplayers <on|off|status|reload>
+    usage: /fakeplayers
     permission: fakeplayers.admin
 
 permissions:
