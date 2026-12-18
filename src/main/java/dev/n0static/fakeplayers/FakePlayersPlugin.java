@@ -1,23 +1,28 @@
 
 package dev.n0static.fakeplayers;
 
-import com.github.retrooper.packetevents.protocol.npc.NPC;
-import com.github.retrooper.packetevents.protocol.player.UserProfile;
-import io.github.retrooper.packetevents.util.SpigotConversionUtil;
-import io.github.retrooper.packetevents.util.SpigotReflectionUtil;
-import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Animals;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public final class FakePlayersPlugin extends JavaPlugin
@@ -25,45 +30,56 @@ public final class FakePlayersPlugin extends JavaPlugin
 
     private static final String PREFIX = "§8[§bFakePlayers§8] §r";
 
-    private final Map<String, NPC> npcs = new LinkedHashMap<>();
+    private final Map<String, Zombie> bots = new LinkedHashMap<>();
+    private final Map<UUID, Long> fleeing = new HashMap<>();
+
+    private NamespacedKey botKey;
+    private Random random;
+    private long currentTick = 0;
     private boolean enabled;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
 
+        botKey = new NamespacedKey(this, "fakeplayer_bot");
+        random = new Random();
         enabled = getConfig().getBoolean("enabled", false);
 
-        getCommand("fakeplayers").setExecutor(this::command);
-        getCommand("fakeplayers").setTabCompleter(this);
+        Objects.requireNonNull(getCommand("fakeplayers"))
+                .setExecutor(this::command);
+        Objects.requireNonNull(getCommand("fakeplayers"))
+                .setTabCompleter(this);
 
         Bukkit.getPluginManager().registerEvents(this, this);
 
-        getLogger().info("FakePlayers enabled.");
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            currentTick += 20;
+
+            if (!enabled) return;
+
+            for (Zombie bot : new ArrayList<>(bots.values())) {
+                if (!bot.isValid() || bot.isDead()) continue;
+
+                if (fleeing.getOrDefault(bot.getUniqueId(), 0L)
+                        > currentTick) {
+                    continue;
+                }
+
+                LivingEntity target = bot.getTarget();
+
+                if (target == null || !isValidTarget(bot, target)) {
+                    bot.setTarget(findTarget(bot));
+                }
+            }
+        }, 20L, 20L);
+
+        getLogger().info("FakePlayers AI enabled.");
     }
 
     @Override
     public void onDisable() {
         despawnAll();
-    }
-
-    @EventHandler
-    public void onJoin(PlayerJoinEvent event) {
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            Player player = event.getPlayer();
-
-            if (enabled && npcs.isEmpty()) {
-                spawnPopulation(player);
-                return;
-            }
-
-            Object channel = SpigotReflectionUtil.getChannel(player);
-            if (channel == null) return;
-
-            for (NPC npc : npcs.values()) {
-                npc.spawn(channel);
-            }
-        }, 20L);
     }
 
     private boolean command(CommandSender sender, Command cmd,
@@ -98,7 +114,7 @@ public final class FakePlayersPlugin extends JavaPlugin
                 enabled = false;
                 saveEnabled();
                 despawnAll();
-                sender.sendMessage(PREFIX + "§cFake players disabled.");
+                sender.sendMessage(PREFIX + "§cBots disabled.");
             }
 
             case "spawn" -> {
@@ -107,8 +123,11 @@ public final class FakePlayersPlugin extends JavaPlugin
                     return true;
                 }
 
+                enabled = true;
+                saveEnabled();
+
                 if (args.length >= 2) {
-                    spawnNpc(player, args[1]);
+                    spawnBot(player, args[1]);
                 } else {
                     spawnPopulation(player);
                 }
@@ -116,11 +135,11 @@ public final class FakePlayersPlugin extends JavaPlugin
 
             case "despawn" -> {
                 if (args.length >= 2 && !args[1].equalsIgnoreCase("all")) {
-                    despawnNpc(args[1]);
-                    sender.sendMessage(PREFIX + "§aNPC removed.");
+                    despawnBot(args[1]);
+                    sender.sendMessage(PREFIX + "§aBot removed.");
                 } else {
                     despawnAll();
-                    sender.sendMessage(PREFIX + "§aAll NPCs removed.");
+                    sender.sendMessage(PREFIX + "§aAll bots removed.");
                 }
             }
 
@@ -134,24 +153,22 @@ public final class FakePlayersPlugin extends JavaPlugin
                     int number = Integer.parseInt(args[1]);
                     if (number < 0) throw new NumberFormatException();
 
-                    int current = getBotCount();
+                    int count = getBotCount();
 
                     if (args[0].equalsIgnoreCase("set")) {
-                        current = number;
+                        count = number;
                     } else if (args[0].equalsIgnoreCase("add")) {
-                        current += number;
+                        count += number;
                     } else {
-                        current -= number;
+                        count -= number;
                     }
 
-                    current = Math.max(0,
-                            Math.min(current, getMaxBots()));
+                    count = Math.max(0, Math.min(count, getMaxBots()));
 
-                    getConfig().set("population.current-bots", current);
+                    getConfig().set("population.current-bots", count);
                     saveConfig();
 
-                    sender.sendMessage(PREFIX + "§aBot count: §f" + current);
-
+                    sender.sendMessage(PREFIX + "§aConfigured bots: §f" + count);
                 } catch (NumberFormatException ex) {
                     sender.sendMessage(PREFIX + "§cInvalid number.");
                 }
@@ -160,13 +177,13 @@ public final class FakePlayersPlugin extends JavaPlugin
             case "status" -> {
                 sender.sendMessage(PREFIX + "§7Enabled: "
                         + (enabled ? "§aYES" : "§cNO"));
-                sender.sendMessage(PREFIX + "§7Spawned: §f" + npcs.size());
+                sender.sendMessage(PREFIX + "§7Spawned: §f" + bots.size());
                 sender.sendMessage(PREFIX + "§7Configured: §f" + getBotCount());
             }
 
             case "list" -> {
-                sender.sendMessage(PREFIX + "§7NPCs: §f"
-                        + (npcs.isEmpty() ? "none" : String.join(", ", npcs.keySet())));
+                sender.sendMessage(PREFIX + "§7Bots: §f"
+                        + (bots.isEmpty() ? "none" : String.join(", ", bots.keySet())));
             }
 
             case "reload" -> {
@@ -184,19 +201,17 @@ public final class FakePlayersPlugin extends JavaPlugin
     private void spawnPopulation(Player player) {
         List<String> names = getConfig().getStringList("population.names");
 
-        int amount = Math.min(
-                getBotCount(),
-                Math.min(getMaxBots(), names.size())
-        );
+        int amount = Math.min(getBotCount(),
+                Math.min(getMaxBots(), names.size()));
 
         for (int i = 0; i < amount; i++) {
-            spawnNpc(player, names.get(i));
+            spawnBot(player, names.get(i));
         }
 
-        player.sendMessage(PREFIX + "§aSpawned NPCs: §f" + npcs.size());
+        player.sendMessage(PREFIX + "§aSpawned bots: §f" + bots.size());
     }
 
-    private void spawnNpc(Player player, String name) {
+    private void spawnBot(Player player, String name) {
         if (!name.matches("[A-Za-z0-9_]{1,16}")) {
             player.sendMessage(PREFIX + "§cInvalid name.");
             return;
@@ -204,57 +219,161 @@ public final class FakePlayersPlugin extends JavaPlugin
 
         String key = name.toLowerCase(Locale.ROOT);
 
-        if (npcs.containsKey(key)) {
+        if (bots.containsKey(key)) {
             player.sendMessage(PREFIX + "§eAlready spawned.");
             return;
         }
 
-        UUID uuid = UUID.nameUUIDFromBytes(
-                ("FakePlayers:" + key).getBytes(StandardCharsets.UTF_8)
-        );
-
-        UserProfile profile = new UserProfile(uuid, name);
-
-        NPC npc = new NPC(
-                profile,
-                SpigotReflectionUtil.generateEntityId(),
-                Component.text(name)
-        );
-
         Location location = player.getLocation().clone();
-        location.add(2, 0, 2);
 
-        npc.setLocation(
-                SpigotConversionUtil.fromBukkitLocation(location)
+        double angle = random.nextDouble() * Math.PI * 2;
+        double distance = 3 + random.nextDouble() * 5;
+
+        location.add(
+                Math.cos(angle) * distance,
+                0,
+                Math.sin(angle) * distance
         );
 
-        npcs.put(key, npc);
+        Zombie bot = player.getWorld().spawn(location, Zombie.class);
 
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            Object channel = SpigotReflectionUtil.getChannel(viewer);
+        bot.setAdult();
+        bot.setCustomName("§b" + name);
+        bot.setCustomNameVisible(true);
+        bot.setCanPickupItems(false);
+        bot.setAI(true);
+        bot.setAware(true);
 
-            if (channel != null) {
-                npc.spawn(channel);
-            }
-        }
+        bot.getPersistentDataContainer().set(
+                botKey, PersistentDataType.BYTE, (byte) 1
+        );
+
+        equipBot(bot);
+
+        bots.put(key, bot);
 
         player.sendMessage(PREFIX + "§aSpawned §f" + name);
     }
 
-    private void despawnNpc(String name) {
-        NPC npc = npcs.remove(name.toLowerCase(Locale.ROOT));
+    private void equipBot(Zombie bot) {
+        EntityEquipment equipment = bot.getEquipment();
+        if (equipment == null) return;
 
-        if (npc != null) {
-            npc.despawnAll();
+        equipment.setHelmet(new org.bukkit.inventory.ItemStack(Material.IRON_HELMET));
+        equipment.setChestplate(new org.bukkit.inventory.ItemStack(Material.IRON_CHESTPLATE));
+        equipment.setLeggings(new org.bukkit.inventory.ItemStack(Material.IRON_LEGGINGS));
+        equipment.setBoots(new org.bukkit.inventory.ItemStack(Material.IRON_BOOTS));
+        equipment.setItemInMainHand(new org.bukkit.inventory.ItemStack(Material.IRON_SWORD));
+
+        equipment.setHelmetDropChance(0);
+        equipment.setChestplateDropChance(0);
+        equipment.setLeggingsDropChance(0);
+        equipment.setBootsDropChance(0);
+        equipment.setItemInMainHandDropChance(0);
+    }
+
+    private LivingEntity findTarget(Zombie bot) {
+        List<LivingEntity> possible = new ArrayList<>();
+
+        for (Entity entity : bot.getNearbyEntities(24, 12, 24)) {
+            if (!(entity instanceof LivingEntity living)) continue;
+            if (living.equals(bot) || living.isDead()) continue;
+
+            if (living instanceof Player || living instanceof Animals
+                    || isBot(living)) {
+                possible.add(living);
+            }
+        }
+
+        if (possible.isEmpty()) return null;
+
+        return possible.get(random.nextInt(possible.size()));
+    }
+
+    private boolean isValidTarget(Zombie bot, LivingEntity target) {
+        if (target.isDead() || !target.isValid()) return false;
+        if (!target.getWorld().equals(bot.getWorld())) return false;
+
+        if (target instanceof Player || target instanceof Animals) {
+            return true;
+        }
+
+        return isBot(target);
+    }
+
+    private boolean isBot(Entity entity) {
+        return entity.getPersistentDataContainer()
+                .has(botKey, PersistentDataType.BYTE);
+    }
+
+    @EventHandler
+    public void onBotDamaged(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Zombie bot)) return;
+        if (!isBot(bot)) return;
+
+        if (random.nextDouble() >= 0.85) return;
+
+        bot.setTarget(null);
+
+        Entity attacker = null;
+
+        if (event instanceof EntityDamageByEntityEvent damageEvent) {
+            attacker = damageEvent.getDamager();
+        }
+
+        Vector direction;
+
+        if (attacker != null) {
+            direction = bot.getLocation().toVector()
+                    .subtract(attacker.getLocation().toVector());
+        } else {
+            direction = new Vector(
+                    random.nextDouble() - 0.5,
+                    0,
+                    random.nextDouble() - 0.5
+            );
+        }
+
+        if (direction.lengthSquared() < 0.01) {
+            direction = new Vector(1, 0, 0);
+        }
+
+        direction.normalize().multiply(0.8);
+        direction.setY(0.25);
+
+        bot.setVelocity(direction);
+        fleeing.put(bot.getUniqueId(), currentTick + 40);
+    }
+
+    @EventHandler
+    public void onBotDeath(EntityDeathEvent event) {
+        if (!isBot(event.getEntity())) return;
+
+        UUID uuid = event.getEntity().getUniqueId();
+
+        bots.values().removeIf(bot -> bot.getUniqueId().equals(uuid));
+        fleeing.remove(uuid);
+
+        event.getDrops().clear();
+        event.setDroppedExp(0);
+    }
+
+    private void despawnBot(String name) {
+        Zombie bot = bots.remove(name.toLowerCase(Locale.ROOT));
+
+        if (bot != null) {
+            fleeing.remove(bot.getUniqueId());
+            bot.remove();
         }
     }
 
     private void despawnAll() {
-        for (NPC npc : npcs.values()) {
-            npc.despawnAll();
+        for (Zombie bot : bots.values()) {
+            if (bot.isValid()) bot.remove();
         }
 
-        npcs.clear();
+        bots.clear();
+        fleeing.clear();
     }
 
     private int getBotCount() {
@@ -305,7 +424,7 @@ public final class FakePlayersPlugin extends JavaPlugin
         }
 
         if (args.length == 2 && args[0].equalsIgnoreCase("despawn")) {
-            List<String> names = new ArrayList<>(npcs.keySet());
+            List<String> names = new ArrayList<>(bots.keySet());
             names.add("all");
             return filter(names, args[1]);
         }
