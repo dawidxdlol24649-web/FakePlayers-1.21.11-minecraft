@@ -1,0 +1,19 @@
+
+name: FakePlayers
+version: 0.1.0
+main: dev.n0static.fakeplayers.FakePlayersPlugin
+api-version: '1.21'
+author: n0static
+description: Simulated NPC players for Paper
+
+commands:
+  fakeplayers:
+    description: Manage fake players
+    usage: /fakeplayers <on|off|status|reload>
+    permission: fakeplayers.admin
+
+permissions:
+  fakeplayers.admin:
+    description: Manage FakePlayers
+    default: op
+    
