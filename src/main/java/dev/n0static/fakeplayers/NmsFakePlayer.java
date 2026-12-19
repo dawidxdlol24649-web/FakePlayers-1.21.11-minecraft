@@ -104,6 +104,12 @@ public final class NmsFakePlayer {
         handle.connection.handleAcceptPlayerLoad(
                 new ServerboundPlayerLoadedPacket()
         );
+
+        // Apply Unstable SMP kit
+        UnstableKit.apply(
+                handle.getBukkitEntity(),
+                Math.abs(name.hashCode())
+        );
     }
 
     public void showTo(Player viewer) {
