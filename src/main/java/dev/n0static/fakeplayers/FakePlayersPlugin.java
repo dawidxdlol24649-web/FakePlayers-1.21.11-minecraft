@@ -1,6 +1,11 @@
 
 package dev.n0static.fakeplayers;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
+import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
+
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
@@ -19,15 +24,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.UUID;
 
 public final class FakePlayersPlugin extends JavaPlugin
         implements Listener, TabCompleter {
 
     private static final String PREFIX = "§8[§bFakePlayers§8] §r";
 
-    private final Map<String, NmsFakePlayer> bots =
-            new LinkedHashMap<>();
-
+    private final Map<String, NmsFakePlayer> bots = new LinkedHashMap<>();
+    private final Set<String> pendingBots = new HashSet<>();
     private final Random random = new Random();
 
     private boolean enabled;
@@ -35,7 +42,6 @@ public final class FakePlayersPlugin extends JavaPlugin
     @Override
     public void onEnable() {
         saveDefaultConfig();
-
         enabled = getConfig().getBoolean("enabled", false);
 
         Objects.requireNonNull(getCommand("fakeplayers"))
@@ -45,13 +51,13 @@ public final class FakePlayersPlugin extends JavaPlugin
                 .setTabCompleter(this);
 
         Bukkit.getPluginManager().registerEvents(this, this);
-
         getLogger().info("FakePlayers enabled.");
     }
 
     @Override
     public void onDisable() {
         despawnAll();
+        pendingBots.clear();
     }
 
     @EventHandler
@@ -74,7 +80,6 @@ public final class FakePlayersPlugin extends JavaPlugin
             String label,
             String[] args
     ) {
-
         if (!sender.hasPermission("fakeplayers.admin")) {
             sender.sendMessage(PREFIX + "§cNo permission!");
             return true;
@@ -86,7 +91,6 @@ public final class FakePlayersPlugin extends JavaPlugin
         }
 
         switch (args[0].toLowerCase(Locale.ROOT)) {
-
             case "help" -> help(sender);
 
             case "on" -> {
@@ -96,9 +100,7 @@ public final class FakePlayersPlugin extends JavaPlugin
                 if (sender instanceof Player player) {
                     spawnPopulation(player);
                 } else {
-                    sender.sendMessage(
-                            PREFIX + "§eA player must join to spawn bots."
-                    );
+                    sender.sendMessage(PREFIX + "§eA player must join to spawn bots.");
                 }
             }
 
@@ -106,7 +108,6 @@ public final class FakePlayersPlugin extends JavaPlugin
                 enabled = false;
                 saveEnabled();
                 despawnAll();
-
                 sender.sendMessage(PREFIX + "§cBots disabled.");
             }
 
@@ -127,12 +128,9 @@ public final class FakePlayersPlugin extends JavaPlugin
             }
 
             case "despawn" -> {
-                if (args.length >= 2
-                        && !args[1].equalsIgnoreCase("all")) {
-
+                if (args.length >= 2 && !args[1].equalsIgnoreCase("all")) {
                     despawnBot(args[1]);
                     sender.sendMessage(PREFIX + "§aBot removed.");
-
                 } else {
                     despawnAll();
                     sender.sendMessage(PREFIX + "§aAll bots removed.");
@@ -160,55 +158,33 @@ public final class FakePlayersPlugin extends JavaPlugin
                         case "remove" -> count -= number;
                     }
 
-                    count = Math.max(
-                            0,
-                            Math.min(count, getMaxBots())
-                    );
+                    count = Math.max(0, Math.min(count, getMaxBots()));
 
-                    getConfig().set(
-                            "population.current-bots",
-                            count
-                    );
-
+                    getConfig().set("population.current-bots", count);
                     saveConfig();
 
-                    sender.sendMessage(
-                            PREFIX + "§aConfigured bots: §f" + count
-                    );
-
+                    sender.sendMessage(PREFIX + "§aConfigured bots: §f" + count);
                 } catch (NumberFormatException exception) {
                     sender.sendMessage(PREFIX + "§cInvalid number.");
                 }
             }
 
             case "status" -> {
-                sender.sendMessage(
-                        PREFIX + "§7Enabled: "
-                                + (enabled ? "§aYES" : "§cNO")
-                );
-
-                sender.sendMessage(
-                        PREFIX + "§7Spawned: §f" + bots.size()
-                );
-
-                sender.sendMessage(
-                        PREFIX + "§7Configured: §f" + getBotCount()
-                );
+                sender.sendMessage(PREFIX + "§7Enabled: "
+                        + (enabled ? "§aYES" : "§cNO"));
+                sender.sendMessage(PREFIX + "§7Spawned: §f" + bots.size());
+                sender.sendMessage(PREFIX + "§7Loading skins: §f" + pendingBots.size());
+                sender.sendMessage(PREFIX + "§7Configured: §f" + getBotCount());
             }
 
-            case "list" -> {
-                sender.sendMessage(
-                        PREFIX + "§7Bots: §f"
-                                + (bots.isEmpty()
-                                ? "none"
-                                : String.join(", ", bots.keySet()))
-                );
-            }
+            case "list" -> sender.sendMessage(
+                    PREFIX + "§7Bots: §f"
+                            + (bots.isEmpty() ? "none" : String.join(", ", bots.keySet()))
+            );
 
             case "reload" -> {
                 reloadConfig();
                 enabled = getConfig().getBoolean("enabled", false);
-
                 sender.sendMessage(PREFIX + "§aConfig reloaded.");
             }
 
@@ -219,8 +195,7 @@ public final class FakePlayersPlugin extends JavaPlugin
     }
 
     private void spawnPopulation(Player player) {
-        List<String> names =
-                getConfig().getStringList("population.names");
+        List<String> names = getConfig().getStringList("population.names");
 
         int amount = Math.min(
                 getBotCount(),
@@ -231,13 +206,10 @@ public final class FakePlayersPlugin extends JavaPlugin
             spawnBot(player, names.get(i));
         }
 
-        player.sendMessage(
-                PREFIX + "§aSpawned fake players: §f" + bots.size()
-        );
+        player.sendMessage(PREFIX + "§eLoading bot profiles...");
     }
 
     private void spawnBot(Player player, String name) {
-
         if (!name.matches("[A-Za-z0-9_]{1,16}")) {
             player.sendMessage(PREFIX + "§cInvalid player name.");
             return;
@@ -245,10 +217,12 @@ public final class FakePlayersPlugin extends JavaPlugin
 
         String key = name.toLowerCase(Locale.ROOT);
 
-        if (bots.containsKey(key)) {
-            player.sendMessage(PREFIX + "§eAlready spawned.");
+        if (bots.containsKey(key) || pendingBots.contains(key)) {
+            player.sendMessage(PREFIX + "§eAlready spawned or loading.");
             return;
         }
+
+        pendingBots.add(key);
 
         Location location = player.getLocation().clone();
 
@@ -261,41 +235,90 @@ public final class FakePlayersPlugin extends JavaPlugin
                 Math.sin(angle) * distance
         );
 
-        NmsFakePlayer bot;
+        PlayerProfile baseProfile =
+                (PlayerProfile) Bukkit.createProfile(name);
 
-        try {
-            bot = new NmsFakePlayer(player, name, location);
-
-            for (Player viewer : Bukkit.getOnlinePlayers()) {
-                if (!viewer.getUniqueId().equals(player.getUniqueId())) {
-                    bot.showTo(viewer);
-                }
+        baseProfile.update().whenComplete((profile, error) -> {
+            if (!isEnabled()) {
+                return;
             }
 
-        } catch (Exception exception) {
-            getLogger().severe(
-                    "Could not spawn fake player " + name
-                            + ": " + exception.getMessage()
-            );
+            Bukkit.getScheduler().runTask(this, () -> {
+                pendingBots.remove(key);
 
-            player.sendMessage(
-                    PREFIX + "§cCould not spawn " + name
-            );
+                if (!isEnabled() || !player.isOnline()) {
+                    return;
+                }
 
-            exception.printStackTrace();
-            return;
-        }
+                UUID uuid = UUID.randomUUID();
+                GameProfile gameProfile;
 
-        bots.put(key, bot);
+                if (error == null && profile != null) {
+                    if (profile.getId() != null) {
+                        uuid = profile.getId();
+                    }
 
-        player.sendMessage(
-                PREFIX + "§aSpawned §f" + name
-        );
+                    gameProfile = new GameProfile(uuid, name);
+
+                    for (ProfileProperty property : profile.getProperties()) {
+                        Property texture;
+
+                        if (property.getSignature() != null) {
+                            texture = new Property(
+                                    property.getName(),
+                                    property.getValue(),
+                                    property.getSignature()
+                            );
+                        } else {
+                            texture = new Property(
+                                    property.getName(),
+                                    property.getValue()
+                            );
+                        }
+
+                        gameProfile.getProperties().put(
+                                property.getName(),
+                                texture
+                        );
+                    }
+                } else {
+                    getLogger().warning(
+                            "Could not load skin for " + name
+                                    + ": " + (error == null ? "unknown error" : error.getMessage())
+                    );
+
+                    gameProfile = new GameProfile(uuid, name);
+                }
+
+                try {
+                    NmsFakePlayer bot =
+                            new NmsFakePlayer(name, location, gameProfile);
+
+                    bots.put(key, bot);
+
+                    for (Player viewer : Bukkit.getOnlinePlayers()) {
+                        bot.showTo(viewer);
+                    }
+
+                    player.sendMessage(PREFIX + "§aSpawned §f" + name);
+                } catch (Exception exception) {
+                    getLogger().severe(
+                            "Could not spawn fake player " + name
+                                    + ": " + exception.getMessage()
+                    );
+
+                    exception.printStackTrace();
+                    player.sendMessage(PREFIX + "§cCould not spawn " + name);
+                }
+            });
+        });
     }
 
     private void despawnBot(String name) {
-        NmsFakePlayer bot =
-                bots.remove(name.toLowerCase(Locale.ROOT));
+        String key = name.toLowerCase(Locale.ROOT);
+        pendingBots.remove(key);
+
+        NmsFakePlayer bot = bots.remove(key);
 
         if (bot == null) {
             return;
@@ -314,20 +337,15 @@ public final class FakePlayersPlugin extends JavaPlugin
         }
 
         bots.clear();
+        pendingBots.clear();
     }
 
     private int getBotCount() {
-        return Math.max(
-                0,
-                getConfig().getInt("population.current-bots", 19)
-        );
+        return Math.max(0, getConfig().getInt("population.current-bots", 19));
     }
 
     private int getMaxBots() {
-        return Math.max(
-                0,
-                getConfig().getInt("population.max-bots", 19)
-        );
+        return Math.max(0, getConfig().getInt("population.max-bots", 19));
     }
 
     private void saveEnabled() {
@@ -351,64 +369,36 @@ public final class FakePlayersPlugin extends JavaPlugin
             String alias,
             String[] args
     ) {
-
         if (!sender.hasPermission("fakeplayers.admin")) {
             return List.of();
         }
 
         if (args.length == 1) {
             return filter(
-                    List.of(
-                            "help",
-                            "on",
-                            "off",
-                            "spawn",
-                            "despawn",
-                            "set",
-                            "add",
-                            "remove",
-                            "status",
-                            "list",
-                            "reload"
-                    ),
+                    List.of("help", "on", "off", "spawn", "despawn",
+                            "set", "add", "remove", "status", "list", "reload"),
                     args[0]
             );
         }
 
-        if (args.length == 2
-                && args[0].equalsIgnoreCase("spawn")) {
-
-            return filter(
-                    getConfig().getStringList("population.names"),
-                    args[1]
-            );
+        if (args.length == 2 && args[0].equalsIgnoreCase("spawn")) {
+            return filter(getConfig().getStringList("population.names"), args[1]);
         }
 
-        if (args.length == 2
-                && args[0].equalsIgnoreCase("despawn")) {
-
-            List<String> names =
-                    new ArrayList<>(bots.keySet());
-
+        if (args.length == 2 && args[0].equalsIgnoreCase("despawn")) {
+            List<String> names = new ArrayList<>(bots.keySet());
             names.add("all");
-
             return filter(names, args[1]);
         }
 
         return List.of();
     }
 
-    private List<String> filter(
-            List<String> values,
-            String input
-    ) {
+    private List<String> filter(List<String> values, String input) {
         String prefix = input.toLowerCase(Locale.ROOT);
 
         return values.stream()
-                .filter(value ->
-                        value.toLowerCase(Locale.ROOT)
-                                .startsWith(prefix)
-                )
+                .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(prefix))
                 .toList();
     }
 }
