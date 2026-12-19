@@ -2,11 +2,15 @@
 package dev.n0static.fakeplayers;
 
 import com.mojang.authlib.GameProfile;
+
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
@@ -21,8 +25,8 @@ import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 public final class NmsFakePlayer {
 
@@ -30,6 +34,7 @@ public final class NmsFakePlayer {
     private final ServerLevel level;
 
     public NmsFakePlayer(Player viewer, String name, Location location) {
+
         MinecraftServer server =
                 ((CraftServer) Bukkit.getServer()).getServer();
 
@@ -59,8 +64,11 @@ public final class NmsFakePlayer {
     }
 
     public void showTo(Player viewer) {
-        var connection =
-                ((CraftPlayer) viewer).getHandle().connection;
+
+        var viewerHandle =
+                ((CraftPlayer) viewer).getHandle();
+
+        var connection = viewerHandle.connection;
 
         connection.send(new ClientboundPlayerInfoUpdatePacket(
                 ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
@@ -72,8 +80,30 @@ public final class NmsFakePlayer {
                 handle,
                 0,
                 false,
-                packet -> {},
-                Set.of()
+                new ServerEntity.Synchronizer() {
+
+                    @Override
+                    public void sendToTrackingPlayers(
+                            Packet<? super ClientGamePacketListener> packet) {
+                        connection.send(packet);
+                    }
+
+                    @Override
+                    public void sendToTrackingPlayersAndSelf(
+                            Packet<? super ClientGamePacketListener> packet) {
+                        connection.send(packet);
+                    }
+
+                    @Override
+                    public void sendToTrackingPlayersFiltered(
+                            Packet<? super ClientGamePacketListener> packet,
+                            Predicate<ServerPlayer> predicate) {
+
+                        if (predicate.test(viewerHandle)) {
+                            connection.send(packet);
+                        }
+                    }
+                }
         );
 
         connection.send(new ClientboundAddEntityPacket(handle, tracker));
@@ -85,6 +115,7 @@ public final class NmsFakePlayer {
     }
 
     public void hideFrom(Player viewer) {
+
         var connection =
                 ((CraftPlayer) viewer).getHandle().connection;
 
