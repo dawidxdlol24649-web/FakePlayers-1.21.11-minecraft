@@ -43,8 +43,11 @@ public final class NmsFakePlayer {
 
     private boolean removed = false;
 
-    public NmsFakePlayer(Player viewer, String name, Location location) {
-
+    public NmsFakePlayer(
+            String name,
+            Location location,
+            GameProfile profile
+    ) {
         if (name == null || !name.matches("[A-Za-z0-9_]{1,16}")) {
             throw new IllegalArgumentException("Invalid name: " + name);
         }
@@ -54,11 +57,6 @@ public final class NmsFakePlayer {
 
         ServerLevel level =
                 ((CraftWorld) location.getWorld()).getHandle();
-
-        GameProfile profile = new GameProfile(
-                UUID.randomUUID(),
-                name
-        );
 
         handle = new Body(
                 server,
@@ -87,10 +85,6 @@ public final class NmsFakePlayer {
 
         handle.setYHeadRot(location.getYaw());
 
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            showTo(online);
-        }
-
         boolean spawned = level.addFreshEntity(
                 handle,
                 CreatureSpawnEvent.SpawnReason.CUSTOM
@@ -113,7 +107,6 @@ public final class NmsFakePlayer {
     }
 
     public void showTo(Player viewer) {
-
         if (removed || viewer == null || !viewer.isOnline()) {
             return;
         }
@@ -127,7 +120,6 @@ public final class NmsFakePlayer {
     }
 
     public void hideFrom(Player viewer) {
-
         if (viewer == null || !viewer.isOnline()) {
             return;
         }
@@ -152,7 +144,6 @@ public final class NmsFakePlayer {
     }
 
     private void hideFromAll() {
-
         for (Player online : Bukkit.getOnlinePlayers()) {
             var viewerHandle = ((CraftPlayer) online).getHandle();
 
@@ -179,7 +170,6 @@ public final class NmsFakePlayer {
 
         EmptyConnection() {
             super(PacketFlow.SERVERBOUND);
-
             this.channel = new EmbeddedChannel();
             this.address = new InetSocketAddress("127.0.0.1", 0);
         }
@@ -200,10 +190,7 @@ public final class NmsFakePlayer {
         }
 
         @Override
-        public void send(
-                Packet<?> packet,
-                ChannelFutureListener listener
-        ) {
+        public void send(Packet<?> packet, ChannelFutureListener listener) {
             capture(packet);
         }
 
@@ -217,7 +204,6 @@ public final class NmsFakePlayer {
         }
 
         private void capture(Packet<?> packet) {
-
             if (packet instanceof ClientboundSetEntityMotionPacket motion
                     && motion.getId() == ownerId) {
                 pendingMotion = motion.getMovement();
