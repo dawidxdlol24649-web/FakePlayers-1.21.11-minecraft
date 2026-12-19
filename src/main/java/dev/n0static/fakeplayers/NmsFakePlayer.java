@@ -27,12 +27,13 @@ import java.util.UUID;
 public final class NmsFakePlayer {
 
     private final ServerPlayer handle;
+    private final ServerLevel level;
 
     public NmsFakePlayer(Player viewer, String name, Location location) {
         MinecraftServer server =
                 ((CraftServer) Bukkit.getServer()).getServer();
 
-        ServerLevel level =
+        this.level =
                 ((CraftWorld) location.getWorld()).getHandle();
 
         GameProfile profile =
@@ -67,7 +68,7 @@ public final class NmsFakePlayer {
         ));
 
         ServerEntity tracker = new ServerEntity(
-                handle.serverLevel(),
+                level,
                 handle,
                 0,
                 false,
