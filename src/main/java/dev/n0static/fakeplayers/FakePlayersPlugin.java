@@ -3,6 +3,7 @@ package dev.n0static.fakeplayers;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
+import com.google.common.collect.LinkedHashMultimap;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.properties.PropertyMap;
@@ -261,7 +262,10 @@ public final class FakePlayersPlugin extends JavaPlugin
                 }
 
                 UUID uuid = UUID.randomUUID();
-                PropertyMap properties = new PropertyMap();
+
+                PropertyMap properties = new PropertyMap(
+                        LinkedHashMultimap.<String, Property>create()
+                );
 
                 if (error == null && profile != null) {
                     if (profile.getId() != null) {
