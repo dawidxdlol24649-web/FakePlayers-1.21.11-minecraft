@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.network.ServerPlayerConnection;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -25,6 +26,7 @@ import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -103,7 +105,8 @@ public final class NmsFakePlayer {
                             connection.send(packet);
                         }
                     }
-                }
+                },
+                Set.<ServerPlayerConnection>of()
         );
 
         connection.send(new ClientboundAddEntityPacket(handle, tracker));
