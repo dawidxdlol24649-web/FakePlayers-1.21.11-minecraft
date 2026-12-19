@@ -6,8 +6,6 @@ api-version: '1.21'
 author: n0static
 description: Fake player NPCs using PacketEvents
 
-depend:
-  - packetevents
 
 commands:
   fakeplayers:
