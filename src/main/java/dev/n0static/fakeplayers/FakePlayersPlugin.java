@@ -4,6 +4,7 @@ package dev.n0static.fakeplayers;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.LinkedHashMultimap;
+import com.google.common.collect.Multimap;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.properties.PropertyMap;
@@ -235,6 +236,7 @@ public final class FakePlayersPlugin extends JavaPlugin
         }
 
         pendingBots.add(key);
+        player.sendMessage(PREFIX + "§eLoading profile: §f" + name);
 
         Location location = player.getLocation().clone();
 
@@ -247,86 +249,116 @@ public final class FakePlayersPlugin extends JavaPlugin
                 Math.sin(angle) * distance
         );
 
-        PlayerProfile baseProfile = Bukkit.createProfile(name);
+        try {
+            PlayerProfile baseProfile = Bukkit.createProfile(name);
 
-        baseProfile.update().whenComplete((profile, error) -> {
-            if (!isEnabled()) {
-                return;
-            }
-
-            Bukkit.getScheduler().runTask(this, () -> {
-                pendingBots.remove(key);
-
-                if (!isEnabled() || !player.isOnline()) {
+            baseProfile.update().whenComplete((profile, error) -> {
+                if (!isEnabled()) {
                     return;
                 }
 
-                UUID uuid = UUID.randomUUID();
+                Bukkit.getScheduler().runTask(this, () -> {
+                    pendingBots.remove(key);
 
-                PropertyMap properties = new PropertyMap(
-                        LinkedHashMultimap.<String, Property>create()
-                );
-
-                if (error == null && profile != null) {
-                    if (profile.getId() != null) {
-                        uuid = profile.getId();
+                    if (!isEnabled() || !player.isOnline()) {
+                        return;
                     }
 
-                    for (ProfileProperty property : profile.getProperties()) {
-                        Property texture;
+                    try {
+                        UUID uuid = UUID.randomUUID();
 
-                        if (property.getSignature() != null) {
-                            texture = new Property(
-                                    property.getName(),
-                                    property.getValue(),
-                                    property.getSignature()
-                            );
+                        Multimap<String, Property> propertyData =
+                                LinkedHashMultimap.create();
+
+                        if (error == null && profile != null) {
+                            if (profile.getId() != null) {
+                                uuid = profile.getId();
+                            }
+
+                            for (ProfileProperty property
+                                    : profile.getProperties()) {
+
+                                Property texture;
+
+                                if (property.getSignature() != null) {
+                                    texture = new Property(
+                                            property.getName(),
+                                            property.getValue(),
+                                            property.getSignature()
+                                    );
+                                } else {
+                                    texture = new Property(
+                                            property.getName(),
+                                            property.getValue()
+                                    );
+                                }
+
+                                propertyData.put(
+                                        property.getName(),
+                                        texture
+                                );
+                            }
                         } else {
-                            texture = new Property(
-                                    property.getName(),
-                                    property.getValue()
+                            getLogger().warning(
+                                    "Could not load skin for " + name
+                                            + ": " + (error == null
+                                            ? "unknown error"
+                                            : error.getMessage())
                             );
                         }
 
-                        properties.put(property.getName(), texture);
+                        PropertyMap properties =
+                                new PropertyMap(propertyData);
+
+                        GameProfile gameProfile =
+                                new GameProfile(uuid, name, properties);
+
+                        NmsFakePlayer bot =
+                                new NmsFakePlayer(
+                                        name,
+                                        location,
+                                        gameProfile
+                                );
+
+                        bots.put(key, bot);
+
+                        for (Player viewer : Bukkit.getOnlinePlayers()) {
+                            bot.showTo(viewer);
+                        }
+
+                        player.sendMessage(
+                                PREFIX + "§aSpawned §f" + name
+                        );
+
+                    } catch (Exception exception) {
+                        getLogger().severe(
+                                "Could not spawn fake player " + name
+                                        + ": " + exception.getMessage()
+                        );
+
+                        exception.printStackTrace();
+
+                        player.sendMessage(
+                                PREFIX + "§cCould not spawn " + name
+                        );
                     }
-                } else {
-                    getLogger().warning(
-                            "Could not load skin for " + name
-                                    + ": " + (error == null
-                                    ? "unknown error"
-                                    : error.getMessage())
-                    );
-                }
-
-                GameProfile gameProfile =
-                        new GameProfile(uuid, name, properties);
-
-                try {
-                    NmsFakePlayer bot =
-                            new NmsFakePlayer(name, location, gameProfile);
-
-                    bots.put(key, bot);
-
-                    for (Player viewer : Bukkit.getOnlinePlayers()) {
-                        bot.showTo(viewer);
-                    }
-
-                    player.sendMessage(PREFIX + "§aSpawned §f" + name);
-
-                } catch (Exception exception) {
-                    getLogger().severe(
-                            "Could not spawn fake player " + name
-                                    + ": " + exception.getMessage()
-                    );
-
-                    exception.printStackTrace();
-                    player.sendMessage(
-                            PREFIX + "§cCould not spawn " + name
-                    );
-                }
+                });
             });
-        });
+
+        } catch (Exception exception) {
+            pendingBots.remove(key);
+
+            getLogger().severe(
+                    "Could not request profile for " + name
+                            + ": " + exception.getMessage()
+            );
+
+            exception.printStackTrace();
+
+            player.sendMessage(
+                    PREFIX + "§cProfile request failed: " + name
+            );
+        }
     }
 
     private void despawnBot(String name) {
