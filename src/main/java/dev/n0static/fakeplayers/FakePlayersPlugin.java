@@ -18,6 +18,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +26,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
-import java.util.HashSet;
 import java.util.UUID;
 
 public final class FakePlayersPlugin extends JavaPlugin
@@ -235,8 +235,7 @@ public final class FakePlayersPlugin extends JavaPlugin
                 Math.sin(angle) * distance
         );
 
-        PlayerProfile baseProfile =
-                (PlayerProfile) Bukkit.createProfile(name);
+        PlayerProfile baseProfile = Bukkit.createProfile(name);
 
         baseProfile.update().whenComplete((profile, error) -> {
             if (!isEnabled()) {
@@ -276,7 +275,7 @@ public final class FakePlayersPlugin extends JavaPlugin
                             );
                         }
 
-                        gameProfile.getProperties().put(
+                        gameProfile.properties().put(
                                 property.getName(),
                                 texture
                         );
@@ -284,7 +283,9 @@ public final class FakePlayersPlugin extends JavaPlugin
                 } else {
                     getLogger().warning(
                             "Could not load skin for " + name
-                                    + ": " + (error == null ? "unknown error" : error.getMessage())
+                                    + ": " + (error == null
+                                    ? "unknown error"
+                                    : error.getMessage())
                     );
 
                     gameProfile = new GameProfile(uuid, name);
