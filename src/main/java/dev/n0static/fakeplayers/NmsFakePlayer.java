@@ -7,10 +7,12 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ClientInformation;
+
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.CraftServer;
@@ -19,6 +21,7 @@ import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public final class NmsFakePlayer {
@@ -63,7 +66,16 @@ public final class NmsFakePlayer {
                 handle
         ));
 
-        connection.send(new ClientboundAddEntityPacket(handle));
+        ServerEntity tracker = new ServerEntity(
+                handle.serverLevel(),
+                handle,
+                0,
+                false,
+                packet -> {},
+                Set.of()
+        );
+
+        connection.send(new ClientboundAddEntityPacket(handle, tracker));
 
         connection.send(new ClientboundRotateHeadPacket(
                 handle,
