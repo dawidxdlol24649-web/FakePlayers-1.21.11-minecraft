@@ -5,6 +5,7 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
+import com.mojang.authlib.properties.PropertyMap;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -100,7 +101,9 @@ public final class FakePlayersPlugin extends JavaPlugin
                 if (sender instanceof Player player) {
                     spawnPopulation(player);
                 } else {
-                    sender.sendMessage(PREFIX + "§eA player must join to spawn bots.");
+                    sender.sendMessage(
+                            PREFIX + "§eA player must join to spawn bots."
+                    );
                 }
             }
 
@@ -128,7 +131,8 @@ public final class FakePlayersPlugin extends JavaPlugin
             }
 
             case "despawn" -> {
-                if (args.length >= 2 && !args[1].equalsIgnoreCase("all")) {
+                if (args.length >= 2
+                        && !args[1].equalsIgnoreCase("all")) {
                     despawnBot(args[1]);
                     sender.sendMessage(PREFIX + "§aBot removed.");
                 } else {
@@ -163,7 +167,9 @@ public final class FakePlayersPlugin extends JavaPlugin
                     getConfig().set("population.current-bots", count);
                     saveConfig();
 
-                    sender.sendMessage(PREFIX + "§aConfigured bots: §f" + count);
+                    sender.sendMessage(
+                            PREFIX + "§aConfigured bots: §f" + count
+                    );
                 } catch (NumberFormatException exception) {
                     sender.sendMessage(PREFIX + "§cInvalid number.");
                 }
@@ -173,13 +179,17 @@ public final class FakePlayersPlugin extends JavaPlugin
                 sender.sendMessage(PREFIX + "§7Enabled: "
                         + (enabled ? "§aYES" : "§cNO"));
                 sender.sendMessage(PREFIX + "§7Spawned: §f" + bots.size());
-                sender.sendMessage(PREFIX + "§7Loading skins: §f" + pendingBots.size());
-                sender.sendMessage(PREFIX + "§7Configured: §f" + getBotCount());
+                sender.sendMessage(PREFIX + "§7Loading skins: §f"
+                        + pendingBots.size());
+                sender.sendMessage(PREFIX + "§7Configured: §f"
+                        + getBotCount());
             }
 
             case "list" -> sender.sendMessage(
                     PREFIX + "§7Bots: §f"
-                            + (bots.isEmpty() ? "none" : String.join(", ", bots.keySet()))
+                            + (bots.isEmpty()
+                            ? "none"
+                            : String.join(", ", bots.keySet()))
             );
 
             case "reload" -> {
@@ -195,7 +205,8 @@ public final class FakePlayersPlugin extends JavaPlugin
     }
 
     private void spawnPopulation(Player player) {
-        List<String> names = getConfig().getStringList("population.names");
+        List<String> names =
+                getConfig().getStringList("population.names");
 
         int amount = Math.min(
                 getBotCount(),
@@ -250,14 +261,12 @@ public final class FakePlayersPlugin extends JavaPlugin
                 }
 
                 UUID uuid = UUID.randomUUID();
-                GameProfile gameProfile;
+                PropertyMap properties = new PropertyMap();
 
                 if (error == null && profile != null) {
                     if (profile.getId() != null) {
                         uuid = profile.getId();
                     }
-
-                    gameProfile = new GameProfile(uuid, name);
 
                     for (ProfileProperty property : profile.getProperties()) {
                         Property texture;
@@ -275,10 +284,7 @@ public final class FakePlayersPlugin extends JavaPlugin
                             );
                         }
 
-                        gameProfile.properties().put(
-                                property.getName(),
-                                texture
-                        );
+                        properties.put(property.getName(), texture);
                     }
                 } else {
                     getLogger().warning(
@@ -287,9 +293,10 @@ public final class FakePlayersPlugin extends JavaPlugin
                                     ? "unknown error"
                                     : error.getMessage())
                     );
-
-                    gameProfile = new GameProfile(uuid, name);
                 }
+
+                GameProfile gameProfile =
+                        new GameProfile(uuid, name, properties);
 
                 try {
                     NmsFakePlayer bot =
@@ -302,6 +309,7 @@ public final class FakePlayersPlugin extends JavaPlugin
                     }
 
                     player.sendMessage(PREFIX + "§aSpawned §f" + name);
+
                 } catch (Exception exception) {
                     getLogger().severe(
                             "Could not spawn fake player " + name
@@ -309,7 +317,9 @@ public final class FakePlayersPlugin extends JavaPlugin
                     );
 
                     exception.printStackTrace();
-                    player.sendMessage(PREFIX + "§cCould not spawn " + name);
+                    player.sendMessage(
+                            PREFIX + "§cCould not spawn " + name
+                    );
                 }
             });
         });
@@ -342,11 +352,17 @@ public final class FakePlayersPlugin extends JavaPlugin
     }
 
     private int getBotCount() {
-        return Math.max(0, getConfig().getInt("population.current-bots", 19));
+        return Math.max(
+                0,
+                getConfig().getInt("population.current-bots", 19)
+        );
     }
 
     private int getMaxBots() {
-        return Math.max(0, getConfig().getInt("population.max-bots", 19));
+        return Math.max(
+                0,
+                getConfig().getInt("population.max-bots", 19)
+        );
     }
 
     private void saveEnabled() {
@@ -376,17 +392,25 @@ public final class FakePlayersPlugin extends JavaPlugin
 
         if (args.length == 1) {
             return filter(
-                    List.of("help", "on", "off", "spawn", "despawn",
-                            "set", "add", "remove", "status", "list", "reload"),
+                    List.of(
+                            "help", "on", "off", "spawn", "despawn",
+                            "set", "add", "remove", "status", "list",
+                            "reload"
+                    ),
                     args[0]
             );
         }
 
-        if (args.length == 2 && args[0].equalsIgnoreCase("spawn")) {
-            return filter(getConfig().getStringList("population.names"), args[1]);
+        if (args.length == 2
+                && args[0].equalsIgnoreCase("spawn")) {
+            return filter(
+                    getConfig().getStringList("population.names"),
+                    args[1]
+            );
         }
 
-        if (args.length == 2 && args[0].equalsIgnoreCase("despawn")) {
+        if (args.length == 2
+                && args[0].equalsIgnoreCase("despawn")) {
             List<String> names = new ArrayList<>(bots.keySet());
             names.add("all");
             return filter(names, args[1]);
@@ -395,11 +419,17 @@ public final class FakePlayersPlugin extends JavaPlugin
         return List.of();
     }
 
-    private List<String> filter(List<String> values, String input) {
+    private List<String> filter(
+            List<String> values,
+            String input
+    ) {
         String prefix = input.toLowerCase(Locale.ROOT);
 
         return values.stream()
-                .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(prefix))
+                .filter(value ->
+                        value.toLowerCase(Locale.ROOT)
+                                .startsWith(prefix)
+                )
                 .toList();
     }
 }
